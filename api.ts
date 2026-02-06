@@ -8,16 +8,19 @@ const DB_KEYS = {
   INCIDENTS: 'safetynet_incidents'
 };
 
-const DB_NAME = 'OLFU_SafetyNet_LocalDB';
+const DB_NAME = 'OLFU_SafetyNet_ProductionDB';
 const STORE_NAME = 'shift_reports';
 
 const getIDB = (): Promise<IDBDatabase> => {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open(DB_NAME, 3);
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        store.createIndex('workerName', 'workerName', { unique: false });
+        store.createIndex('date', 'date', { unique: false });
+        store.createIndex('location', 'location', { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -39,7 +42,8 @@ const storage = {
   clear: async () => {
     localStorage.clear();
     const db = await getIDB();
-    db.transaction(STORE_NAME, 'readwrite').objectStore(STORE_NAME).clear();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).clear();
     window.location.reload();
   }
 };
@@ -77,7 +81,7 @@ export const api = {
       const request = store.getAll();
       request.onsuccess = () => {
         const reports = (request.result as ShiftReport[]).sort((a, b) => 
-          new Date(b.date + ' ' + b.time).getTime() - new Date(a.date + ' ' + a.time).getTime()
+          new Date(b.date).getTime() - new Date(a.date).getTime()
         );
         resolve(reports);
       };
@@ -91,6 +95,17 @@ export const api = {
       const store = tx.objectStore(STORE_NAME);
       const request = store.add(report);
       request.onsuccess = () => resolve(report);
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  async deleteReport(id: string): Promise<void> {
+    const db = await getIDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const request = store.delete(id);
+      request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error);
     });
   },
